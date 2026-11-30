@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Send, X, Loader2, Plus, ArrowUpRight } from "lucide-react";
+import { Bot, Mic, Send, X, Loader2, Plus, ArrowUpRight } from "lucide-react";
 import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import { VoiceDictationButton } from "@/components/voice-dictation-button";
 import type { CoachActionRequest, CoachCard, CoachMessage, CoachReply } from "@/lib/coach/conversation";
@@ -146,7 +146,7 @@ export function CoachLauncher({ floating = false }: { floating?: boolean }) {
   const { launch, open } = useConversation();
   const pathname = usePathname();
   if (floating && (open || pathname === "/tableau-de-bord" || pathname === "/tableau-de-bord/coach")) return null;
-  return <button type="button" onClick={() => launch()} aria-label="Ouvrir IACourtier" className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"><Bot className="h-5 w-5" /><span className="hidden sm:inline">IACourtier</span></button>;
+  return <button type="button" onClick={() => launch(true)} aria-label="Parler à IACourtier" title="Parler à IACourtier ou écrire dans la même conversation" className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"><Mic className="h-5 w-5" /><span className="hidden sm:inline">Parler à IACourtier</span></button>;
 }
 
 export function CoachConversation({ panel = false }: { panel?: boolean }) {
@@ -185,7 +185,7 @@ export function CoachConversation({ panel = false }: { panel?: boolean }) {
     <footer className="shrink-0 border-t border-slate-200 bg-white px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 dark:border-slate-800 dark:bg-slate-950">
       {error ? <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
       <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); void submit(); }}><label className="sr-only" htmlFor={panel ? "coach-panel-text" : "coach-text"}>Ton message</label><textarea id={panel ? "coach-panel-text" : "coach-text"} value={text} onChange={event => setText(event.target.value)} maxLength={12000} rows={2} placeholder="Écrire un message…" disabled={busy} className="min-h-14 min-w-0 flex-1 resize-none rounded-2xl border border-slate-300 bg-transparent p-3 text-base" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} /><button type="submit" aria-label="Envoyer" disabled={busy || !text.trim()} className="flex min-h-14 min-w-14 items-center justify-center rounded-2xl bg-blue-600 text-white disabled:opacity-40"><Send className="h-5 w-5" /></button></form>
-      <div className="mt-3">{!busy ? <VoiceDictationButton key={`${voice}-${messages.length}`} autoStart={voice > 0} onTranscript={value => void submit(value)} onLiveTranscript={setText} label="Microphone" /> : null}</div>
+      <div className="mt-3">{!busy ? <VoiceDictationButton key={`${voice}-${messages.length}`} autoStart={voice > 0} onTranscript={value => { setText(value); consumeVoice(); }} onLiveTranscript={setText} label="Microphone" /> : null}</div>
     </footer>
   </section>;
 }

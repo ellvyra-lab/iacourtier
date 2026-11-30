@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { recalculateCaseOperatingState } from "@/lib/server/crm-operating-system";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { synchronizePropertyIdentity } from "@/lib/server/property-identity";
 
 const FIELDS = { address: "address", city: "city", postalCode: "postal_code", propertyType: "property_type", lotNumber: "lot_number" } as const;
 
@@ -36,9 +37,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     for (const [key, column] of Object.entries(FIELDS)) if (key in (body.values || {})) updates[column] = clean(body.values?.[key], key === "address" ? 500 : 180);
     if (!Object.keys(updates).length) return NextResponse.json({ error: "Aucune information à enregistrer." }, { status: 400 });
     const now = new Date().toISOString();
+    const { data: previous, error: previousError } = await supabase.from("properties").select("address").eq("id", id).eq("user_id", user.id).maybeSingle();
+    if (previousError) throw previousError;
+    if (!previous) return NextResponse.json({ error: "Propriété introuvable." }, { status: 404 });
     const { data: property, error } = await supabase.from("properties").update({ ...updates, updated_at: now }).eq("id", id).eq("user_id", user.id).select("*").maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     if (!property) return NextResponse.json({ error: "Propriété introuvable." }, { status: 404 });
+    await synchronizePropertyIdentity(supabase, user.id, id, previous.address, updates);
     const { data: cases, error: casesError } = await supabase.from("client_cases").select("id,primary_client_id").eq("property_id", id).eq("user_id", user.id);
     if (casesError) return NextResponse.json({ error: casesError.message }, { status: 500 });
     for (const item of cases || []) {

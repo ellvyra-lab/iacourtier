@@ -10,6 +10,7 @@ import {
 } from "@/lib/seller-listings";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { syncCentralWorkflow } from "@/lib/server/central-crm";
+import { synchronizePropertyIdentity } from "@/lib/server/property-identity";
 
 export const runtime = "nodejs";
 
@@ -191,7 +192,11 @@ async function syncPropertyFromFact(supabase: Awaited<ReturnType<typeof createSu
   if (!propertyId) return;
   const column = ({ address: "address", city: "city", postalCode: "postal_code", propertyType: "property_type", lotNumber: "lot_number" } as Record<string, string>)[key];
   if (!column) return;
-  await supabase.from("properties").update({ [column]: value, updated_at: new Date().toISOString() }).eq("id", propertyId).eq("user_id", userId);
+  const { data: previous, error: readError } = await supabase.from("properties").select("address").eq("id", propertyId).eq("user_id", userId).maybeSingle();
+  if (readError || !previous) throw new Error("La correction n’a pas pu être synchronisée avec la propriété liée.");
+  const { data: saved, error } = await supabase.from("properties").update({ [column]: value, updated_at: new Date().toISOString() }).eq("id", propertyId).eq("user_id", userId).select("id").maybeSingle();
+  if (error || !saved) throw new Error("La correction n’a pas pu être enregistrée dans la propriété liée.");
+  await synchronizePropertyIdentity(supabase, userId, propertyId, previous.address, { [column]: value });
 }
 
 async function addActivity(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>, userId: string, listingId: string, eventType: string, title: string, details?: string) {
