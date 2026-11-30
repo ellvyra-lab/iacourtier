@@ -5,6 +5,7 @@ const { createDictationController } = loader()('@/lib/voice/dictation');
 const { normalizeDictatedAddress } = loader()('@/lib/voice/dictation');
 test('mobile civic number punctuation is repaired only in explicit address context',()=>{
  assert.equal(normalizeDictatedAddress('Adresse : 3.9 9.2 rue des Pins'), 'Adresse : 3992 rue des Pins');
+ assert.equal(normalizeDictatedAddress('Adresse : 3.99.2 rue Sainte-Anne'), 'Adresse : 3992 rue Sainte-Anne');
  assert.equal(normalizeDictatedAddress('Va au 3 9 9 2 chemin du Lac'), 'Va au 3992 chemin du Lac');
  for(const value of ['Le prix est 3.99', 'Rendez-vous à 11.30', 'Appartement 3.9 9.2', 'Adresse : 12-14 rue des Pins']) assert.equal(normalizeDictatedAddress(value),value);
 });

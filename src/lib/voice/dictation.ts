@@ -4,8 +4,11 @@ export type DictationState = "idle" | "starting" | "listening" | "transcribing" 
 // Repair digit-by-digit civic numbers only when the sentence identifies an
 // address. Never strip punctuation globally (prices, dates and units need it).
 export function normalizeDictatedAddress(text: string) {
-  return text.replace(/((?:\badresse\s*(?::|est|au)?\s*|\bau\s+))((?:\d[.\s]+){2,}\d)(?=\s*(?:,\s*|\s+)(?:rue|avenue|boulevard|chemin|rang|route|place|allée|impasse)\b)/giu,
-    (_match, prefix: string, digits: string) => prefix + digits.replace(/[.\s]/g, ""));
+  return text.replace(/((?:\badresse\s*(?::|est|au)?\s*|\bau\s+))((?:\d+[.\s]+){2,}\d+)(?=\s*(?:,\s*|\s+)(?:rue|avenue|boulevard|chemin|rang|route|place|allée|impasse)\b)/giu,
+    (match, prefix: string, digits: string) => {
+      const civic = digits.replace(/[.\s]/g, "");
+      return civic.length <= 6 ? prefix + civic : match;
+    });
 }
 export type Recognition = {
   lang: string; interimResults: boolean; continuous: boolean;
