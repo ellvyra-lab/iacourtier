@@ -8,13 +8,14 @@ import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import { VoiceDictationButton } from "@/components/voice-dictation-button";
 import type { CoachActionRequest, CoachCard, CoachMessage, CoachReply } from "@/lib/coach/conversation";
 
-type ConversationState = { provider: "openai" | "meta"; metaAvailable: boolean; selectProvider: (value: "openai" | "meta") => Promise<void>; messages: CoachMessage[]; busy: boolean; error: string; send: (text: string, choiceId?: string, taskId?: string, action?: CoachActionRequest, referenceId?: string) => Promise<void>; connectionAction: (id:string,action:"start"|"confirm"|"cancel")=>Promise<void>; reset: () => Promise<void>; open: boolean; setOpen: (value: boolean) => void; voice: number; consumeVoice: () => void; launch: (voice?: boolean) => void };
+type ConversationState = { provider: "openai" | "meta"; metaAvailable: boolean; selectProvider: (value: "openai" | "meta") => Promise<void>; messages: CoachMessage[]; busy: boolean; error: string; send: (text: string, choiceId?: string, taskId?: string, action?: CoachActionRequest, referenceId?: string) => Promise<void>; connectionAction: (id:string,action:"start"|"confirm"|"cancel")=>Promise<void>; reset: () => Promise<void>; open: boolean; setOpen: (value: boolean) => void; voice: number; consumeVoice: () => void; launch: (voice?: boolean, clientId?: string) => void };
 const ConversationContext = createContext<ConversationState | null>(null);
 function useConversation() { const context = useContext(ConversationContext); if (!context) throw new Error("CoachConversationProvider requis"); return context; }
 export function CoachConversationProvider({ children }: { children: ReactNode }) {
   const { user, status, authenticatedFetch } = useDashboardAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [launchContext, setLaunchContext] = useState<{ path: string; clientId: string } | null>(null);
   const [provider, setProvider] = useState<"openai" | "meta">("openai");
   const [metaAvailable, setMetaAvailable] = useState(false);
   const [messages, setMessages] = useState<CoachMessage[]>([]);
@@ -123,7 +124,8 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
     try {
       const conversationId = idRef.current || await createConversation();
       setMessages(previous => [...previous, { id: messageId, text, reply: null }]);
-      const response = await authenticatedFetch("/api/coach/conversation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pagePath: pathname, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, conversationId, messageId, text, choiceId, taskId, action, referenceId }) });
+      const pagePath = launchContext?.path === pathname ? `/tableau-de-bord/clients/${launchContext.clientId}` : pathname;
+      const response = await authenticatedFetch("/api/coach/conversation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pagePath, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, conversationId, messageId, text, choiceId, taskId, action, referenceId }) });
       const body = await response.json();
       if (owner !== userRef.current) return;
       if (!response.ok) throw new Error(body.error || "La demande n’a pas pu être terminée.");
@@ -134,7 +136,7 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Connexion interrompue. Vérifie le CRM avant de répéter l’action."); }
     finally { sending.current = false; setBusy(false); }
   }
-  function launch(withVoice = false) { setOpen(true); if (withVoice) setVoice(current => current + 1); }
+  function launch(withVoice = false, clientId?: string) { setLaunchContext(clientId ? { path: pathname, clientId } : null); setOpen(true); if (withVoice) setVoice(current => current + 1); }
   const isCoachPage = pathname === "/tableau-de-bord" || pathname === "/tableau-de-bord/coach";
   return <ConversationContext.Provider value={{ provider, metaAvailable, selectProvider, messages, busy, error, send, connectionAction, reset, open, setOpen, voice, consumeVoice: () => setVoice(0), launch }}>
     {children}
@@ -142,11 +144,11 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
   </ConversationContext.Provider>;
 }
 
-export function CoachLauncher({ floating = false }: { floating?: boolean }) {
+export function CoachLauncher({ floating = false, compact = false, clientId }: { floating?: boolean; compact?: boolean; clientId?: string }) {
   const { launch, open } = useConversation();
   const pathname = usePathname();
   if (floating && (open || pathname === "/tableau-de-bord" || pathname === "/tableau-de-bord/coach")) return null;
-  return <button type="button" onClick={() => launch(true)} aria-label="Parler à IACourtier" title="Parler à IACourtier ou écrire dans la même conversation" className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"><Mic className="h-5 w-5" /><span className="hidden sm:inline">Parler à IACourtier</span></button>;
+  return <button type="button" data-iacourtier-launcher onClick={() => launch(true, clientId)} aria-label="Parler à IACourtier" title="Parler à IACourtier ou écrire dans la même conversation" className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"><Mic className="h-5 w-5" />{!compact ? <span className="hidden sm:inline">Parler à IACourtier</span> : null}</button>;
 }
 
 export function CoachConversation({ panel = false }: { panel?: boolean }) {

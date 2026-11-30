@@ -6,6 +6,7 @@ import { ArrowLeft, ExternalLink, FilePlus2, Loader2, Mail, MapPin, MoreHorizont
 
 import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import { CrmCallButton } from "@/components/crm-call-button";
+import { CoachLauncher } from "@/components/coach-conversation";
 import { formatPhone } from "@/lib/crm-phone";
 
 export type QuickClient = {
@@ -118,11 +119,11 @@ export function ClientQuickPanel({ client, caseId = null, caseLabel, returnHref,
       {current.mailing_address ? <button type="button" onClick={() => show("profile", "mailingAddress")} className="mt-2 text-left text-xs text-slate-500 hover:text-teal-700">Adresse personnelle : {[current.mailing_address, current.city, current.postal_code].filter(Boolean).join(", ")}</button> : <div className="mt-2"><MissingButton label="Adresse personnelle à compléter" onClick={() => show("profile", "mailingAddress")} /></div>}
     </article>
 
-    {open ? <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={`Fiche rapide de ${name}`}>
+    {open ? <div data-client-quick-panel className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={`Fiche rapide de ${name}`}>
       <button type="button" className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px]" onClick={() => setOpen(false)} aria-label="Fermer" />
       <aside className="absolute inset-y-0 right-0 flex w-full flex-col bg-white shadow-2xl dark:bg-slate-950 sm:max-w-md">
         <header className="flex items-start justify-between gap-4 border-b border-slate-200 p-5 dark:border-slate-800"><div><p className="text-xs font-bold uppercase tracking-wide text-teal-700">Fiche client rapide</p><h2 className="mt-1 text-xl font-semibold">{name}</h2>{caseLabel ? <p className="mt-1 text-xs text-slate-500">Depuis : {caseLabel}</p> : null}</div><button type="button" onClick={() => setOpen(false)} className="rounded-full border border-slate-200 p-2 dark:border-slate-700" aria-label="Fermer"><X className="h-5 w-5" /></button></header>
-        <div className="flex gap-2 border-b border-slate-200 px-5 py-3 text-sm dark:border-slate-800"><Tab active={mode === "profile"} onClick={() => setMode("profile")}>Modifier</Tab><Tab active={mode === "note"} onClick={() => setMode("note")}>Note</Tab>{caseId ? <Tab active={mode === "task"} onClick={() => setMode("task")}>Tâche</Tab> : null}</div>
+        <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-3 text-sm dark:border-slate-800"><Tab active={mode === "profile"} onClick={() => setMode("profile")}>Modifier</Tab><Tab active={mode === "note"} onClick={() => setMode("note")}>Note</Tab>{caseId ? <Tab active={mode === "task"} onClick={() => setMode("task")}>Tâche</Tab> : null}<div className="ml-auto"><CoachLauncher compact clientId={current.id} /></div></div>
         <div className="flex-1 overflow-y-auto p-5">
           {mode === "profile" ? <form id={`client-profile-${current.id}`} className="space-y-4" onSubmit={(event) => { event.preventDefault(); void send({ action: "profile", values: { ...form, tags: form.tags.split(",").map((item) => item.trim()).filter(Boolean) } }); }}>
             <div className="grid grid-cols-2 gap-3"><Field label="Prénom" value={form.firstName} onChange={(value) => setForm({ ...form, firstName: value })} /><Field label="Nom" value={form.lastName} onChange={(value) => setForm({ ...form, lastName: value })} /></div>

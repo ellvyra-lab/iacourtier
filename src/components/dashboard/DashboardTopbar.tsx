@@ -60,7 +60,7 @@ export function DashboardTopbar() {
   const initial = label.charAt(0).toUpperCase();
   const isSuperAdmin = user?.app_metadata?.role === "super_admin";
 
-  return <header className="sticky top-0 z-40 flex min-h-18 items-center gap-3 border-b border-subtle bg-surface px-4 py-3 sm:px-6">
+  return <header data-dashboard-topbar className="sticky top-0 z-40 flex min-h-18 items-center gap-3 border-b border-subtle bg-surface px-4 py-3 sm:px-6">
     <h1 className="hidden min-w-32 text-lg font-semibold tracking-tight xl:block">{title}</h1>
     <UniversalSearch />
     <div className="ml-auto flex items-center gap-2">

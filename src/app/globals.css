@@ -119,3 +119,8 @@ textarea:focus-visible {
 ::selection {
   background: rgba(37, 99, 235, 0.25);
 }
+
+/* Move the single visible assistant entry into the active client form. */
+body:has([data-client-quick-panel]) [data-dashboard-topbar] [data-iacourtier-launcher] {
+  display: none;
+}
