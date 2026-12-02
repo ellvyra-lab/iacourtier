@@ -101,7 +101,7 @@ export function ClientCaseWorkspace({ caseId, importCompleted = false, addDocume
   }
 
   const primary = useMemo(() => data?.clients.find((item) => item.id === data.case.primary_client_id) || data?.clients[0], [data]);
-  if (loading || !data) return <div className="flex min-h-96 items-center justify-center">{error ? <p className="text-red-700">{error}</p> : <Loader2 className="h-8 w-8 animate-spin text-teal-700" />}</div>;
+  if (!data || data.case.id !== caseId) return <div className="flex min-h-96 items-center justify-center">{error ? <p className="text-red-700">{error}</p> : <Loader2 className="h-8 w-8 animate-spin text-teal-700" />}</div>;
   const item = data.case;
   const missing = data.requirements?.length
     ? data.requirements.filter((requirement) => requirement.status === "missing" || requirement.status === "to_verify").map((requirement) => requirement.label)
@@ -127,7 +127,7 @@ export function ClientCaseWorkspace({ caseId, importCompleted = false, addDocume
     .filter((entry) => entry.status !== "completed" && entry.status !== "cancelled" && entry.due_at)
     .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)))[0];
 
-  return <div className="space-y-6">
+  return <div aria-busy={loading} className="space-y-6">
     <nav className="flex flex-wrap items-center gap-2 text-sm text-slate-500"><Link href="/tableau-de-bord/clients" className="hover:text-teal-700">Clients & dossiers</Link><span>›</span>{primary ? <Link href={`/tableau-de-bord/clients/${primary.id}?from=${encodeURIComponent(`/tableau-de-bord/dossiers/${caseId}`)}&fromLabel=${encodeURIComponent(item.title)}`} className="hover:text-teal-700">{clientName(primary)}</Link> : <span>Client</span>}<span>›</span><span>{item.title}</span></nav>
     {importCompleted ? <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-100" role="status"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" /><div><strong>Import terminé — dossier complet à {item.completion_score ?? 0} %</strong><p className="mt-1 text-sm">{data.documents.length} document{data.documents.length > 1 ? "s" : ""} classé{data.documents.length > 1 ? "s" : ""}, {data.clients.length} client{data.clients.length > 1 ? "s" : ""} relié{data.clients.length > 1 ? "s" : ""}{reviewCount ? ` et ${reviewCount} élément${reviewCount > 1 ? "s" : ""} non bloquant${reviewCount > 1 ? "s" : ""} à vérifier` : " et aucune ambiguïté bloquante"}.</p></div></div></section> : null}
     <header className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">

@@ -26,7 +26,16 @@ export async function applyCoachPageContext(db: Supabase, userId: string, contex
   const columns = specialized ? "id,client_case_id" : table === "clients" ? "id,first_name,last_name" : table === "client_cases" ? "id,primary_client_id,property_id" : "id";
   const { data, error } = await db.from(table).select(columns).eq("id", match[2]).eq("user_id", userId).maybeSingle();
   if (error) throw new Error("Le contexte de la page n’a pas pu être vérifié. Réessaie avant de demander une action sur cette fiche.");
-  if (!data) return;
+  if (!data) {
+    context.current_client_id = null; context.current_client_name = null;
+    context.current_case_id = null; context.current_property_id = null;
+    context.current_task_id = null; context.current_document_id = null;
+    context.current_relationship_client_ids = null;
+    return;
+  }
+  // The page seeds context once. A subsequent explicit conversational target
+  // must survive while that same page remains open. Tools recheck ownership.
+  if (previous === path && (context.current_client_id || context.current_case_id || context.current_property_id || context.current_task_id)) return;
   const row = data as unknown as { id: string; client_case_id?: string | null; first_name?: string; last_name?: string; primary_client_id?: string | null; property_id?: string | null };
   if (specialized && row.client_case_id) {
     const linked = await db.from("client_cases").select("id").eq("id", row.client_case_id).eq("user_id", userId).maybeSingle();

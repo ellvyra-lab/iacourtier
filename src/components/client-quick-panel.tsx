@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, FilePlus2, Loader2, Mail, MapPin, MoreHorizontal, NotebookPen, Phone, Save, UserRound, X } from "lucide-react";
 
 import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import { CrmCallButton } from "@/components/crm-call-button";
 import { CoachLauncher } from "@/components/coach-conversation";
 import { formatPhone } from "@/lib/crm-phone";
+import { mergeSavedFields } from "@/lib/crm-form-state";
 
 export type QuickClient = {
   id: string;
@@ -47,8 +48,16 @@ export function ClientQuickPanel({ client, caseId = null, caseLabel, returnHref,
   const [note, setNote] = useState("");
   const [task, setTask] = useState("");
   const [form, setForm] = useState(() => clientForm(client));
+  const savedForm = useRef(clientForm(client));
+  const savedClientId = useRef(client.id);
 
-  useEffect(() => { setCurrent(client); setForm(clientForm(client)); }, [client]);
+  useEffect(() => {
+    const incoming = clientForm(client), previous = savedForm.current;
+    const changedClient = savedClientId.current !== client.id;
+    setCurrent(client); setForm(draft => changedClient ? incoming : mergeSavedFields(draft, previous, incoming));
+    savedForm.current = incoming;
+    savedClientId.current = client.id;
+  }, [client]);
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;
@@ -84,11 +93,13 @@ export function ClientQuickPanel({ client, caseId = null, caseLabel, returnHref,
       if (result.client) {
         setCurrent(result.client);
         setForm(clientForm(result.client));
+        savedForm.current = clientForm(result.client);
         onUpdated?.(result.client);
       }
       setNotice(mode === "profile" ? "La fiche client centrale est enregistrée." : mode === "note" ? "La note est enregistrée dans la fiche client." : "La tâche est ajoutée au dossier.");
       if (mode === "note") setNote("");
       if (mode === "task") setTask("");
+      window.dispatchEvent(new Event("crm-updated"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "La modification n’a pas pu être enregistrée.");
     } finally { setBusy(false); }

@@ -64,7 +64,24 @@ async function requireClient(s: CoachScope, i: CoachIntent) {
   return client;
 }
 export async function requireCase(s: CoachScope, i: CoachIntent) {
-  if (i.query) await requireClient(s, i);
+  if (i.query) {
+    const client = await resolveCoachClient(s, i.query);
+    if (!client) {
+      // A dossier can be named by its property address instead of a person.
+      const terms = foldCoach(i.query).split(" ").filter(Boolean);
+      const properties = await coachRows(s, "properties");
+      const matches = (await coachRows(s, "client_cases")).filter(row => {
+        if (i.caseType && row.case_type !== i.caseType && row.case_type !== "buy_sell") return false;
+        const property = properties.find(item => item.id === row.property_id);
+        const words = foldCoach(`${row.title || ""} ${property?.address || ""} ${property?.city || ""}`).split(" ");
+        return terms.length > 0 && terms.every(term => words.includes(term));
+      });
+      const selected = choose(s, "case", matches);
+      if (!selected) throw new Error(`Je ne trouve pas de client ou de dossier correspondant à « ${i.query} ».`);
+      s.context.current_case_id = selected.id;
+      s.context.current_client_id = null;
+    }
+  }
   let cases = await coachRows(s, "client_cases");
   if (s.context.current_client_id) {
     const relations = await coachRows(s, "client_case_clients", "client_id", s.context.current_client_id);

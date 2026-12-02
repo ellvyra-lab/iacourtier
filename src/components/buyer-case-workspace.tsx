@@ -55,7 +55,7 @@ export function BuyerCaseWorkspace({ id }: { id: string }) {
     }
   }, [authenticatedFetch, id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); const refresh = () => { void load(); }; window.addEventListener("crm-updated", refresh); return () => window.removeEventListener("crm-updated", refresh); }, [load]);
   useEffect(() => {
     const key = `iacourtier-buyer-notice-${id}`;
     const value = window.sessionStorage.getItem(key);

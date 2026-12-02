@@ -63,7 +63,7 @@ export function SellerListingWorkspace({ id }: { id: string }) {
     }
   }, [authenticatedFetch, id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); const refresh = () => { void load(); }; window.addEventListener("crm-updated", refresh); return () => window.removeEventListener("crm-updated", refresh); }, [load]);
 
   useEffect(() => {
     const key = `iacourtier-listing-notice-${id}`;

@@ -49,11 +49,11 @@ export function Client360Workspace({ clientId, returnHref, returnLabel }: { clie
   useEffect(() => { void load(); const refresh = () => { void load(); }; window.addEventListener("crm-updated", refresh); return () => window.removeEventListener("crm-updated", refresh); }, [load]);
 
   const taskGroups = useMemo(() => groupTasks(data?.tasks || []), [data?.tasks]);
-  if (loading || !data) return <div className="flex min-h-96 items-center justify-center">{error ? <p className="text-red-700">{error}</p> : <Loader2 className="h-8 w-8 animate-spin text-teal-700" />}</div>;
+  if (!data || data.client.id !== clientId) return <div className="flex min-h-96 items-center justify-center">{error ? <p className="text-red-700">{error}</p> : <Loader2 className="h-8 w-8 animate-spin text-teal-700" />}</div>;
   const client = data.client;
   const name = `${client.first_name || ""} ${client.last_name || ""}`.trim() || "Client à identifier";
 
-  return <div className="space-y-6">
+  return <div aria-busy={loading} className="space-y-6">
     <nav className="flex flex-wrap items-center gap-2 text-sm text-slate-500">{returnHref ? <Link href={returnHref} className="inline-flex items-center gap-2 font-semibold text-teal-700"><ArrowLeft className="h-4 w-4" />Retour {returnLabel ? `à ${returnLabel}` : "au dossier"}</Link> : <><Link href="/tableau-de-bord/clients" className="hover:text-teal-700">Clients & dossiers</Link><span>›</span><span>{name}</span></>}</nav>
     <header className="rounded-3xl bg-slate-950 p-6 text-white shadow-xl dark:bg-slate-900">
       <p className="text-sm font-semibold text-teal-300">Fiche client 360</p><h1 className="mt-2 text-3xl font-semibold">{name}</h1>
