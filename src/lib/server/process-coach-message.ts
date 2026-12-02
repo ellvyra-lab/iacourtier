@@ -74,7 +74,7 @@ export async function processCoachMessage(db: Supabase, userId: string, input: {
         else response = { text: "Action en attente annulée. Aucun événement créé.", cards: [], context: scope.context };
       } else if (resumed && previous && !input.action && !input.taskId && !input.referenceId) {
         intent = parseCoachIntent(resumed);
-        scope.text = previous.text;
+        scope.text = previous.kind === "relationship_person" ? `${previous.text}\n${scope.text}` : previous.text;
         scope.selections = previous.selections;
         scope.timeZone = previous.timeZone || scope.timeZone;
       } else if (input.action) {

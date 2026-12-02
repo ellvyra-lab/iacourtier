@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Mic, Send, X, Loader2, Plus, ArrowUpRight } from "lucide-react";
+import { Bot, Mic, Send, X, Loader2, Plus, ArrowUpRight, Volume2, VolumeX } from "lucide-react";
 import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import { VoiceDictationButton } from "@/components/voice-dictation-button";
 import type { CoachActionRequest, CoachCard, CoachMessage, CoachReply } from "@/lib/coach/conversation";
+import { createSpokenReplyController, type SpokenReplyState } from "@/lib/voice/spoken-reply";
 
-type ConversationState = { provider: "openai" | "meta"; metaAvailable: boolean; selectProvider: (value: "openai" | "meta") => Promise<void>; messages: CoachMessage[]; busy: boolean; error: string; send: (text: string, choiceId?: string, taskId?: string, action?: CoachActionRequest, referenceId?: string) => Promise<void>; connectionAction: (id:string,action:"start"|"confirm"|"cancel")=>Promise<void>; reset: () => Promise<void>; open: boolean; setOpen: (value: boolean) => void; voice: number; consumeVoice: () => void; launch: (voice?: boolean, clientId?: string) => void };
+type ConversationState = { provider: "openai" | "meta"; metaAvailable: boolean; selectProvider: (value: "openai" | "meta") => Promise<void>; messages: CoachMessage[]; busy: boolean; error: string; send: (text: string, choiceId?: string, taskId?: string, action?: CoachActionRequest, referenceId?: string) => Promise<void>; connectionAction: (id:string,action:"start"|"confirm"|"cancel")=>Promise<void>; reset: () => Promise<void>; open: boolean; setOpen: (value: boolean) => void; voice: number; consumeVoice: () => void; launch: (voice?: boolean, clientId?: string) => void; spokenReplies: boolean; setSpokenReplies: (value: boolean) => void; autoSend: boolean; setAutoSend: (value: boolean) => void; speechState: SpokenReplyState; speechMessage: string; readReply: (text: string) => void; stopSpeech: () => void };
 const ConversationContext = createContext<ConversationState | null>(null);
 function useConversation() { const context = useContext(ConversationContext); if (!context) throw new Error("CoachConversationProvider requis"); return context; }
 export function CoachConversationProvider({ children }: { children: ReactNode }) {
@@ -27,9 +28,35 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
   const sending = useRef(false);
   const userRef = useRef(user?.id); userRef.current = user?.id;
   const storageKey = user ? `iacourtier.coach.${user.id}` : null;
+  const [spokenReplies, updateSpokenReplies] = useState(false);
+  const [autoSend, updateAutoSend] = useState(false);
+  const [speechState, setSpeechState] = useState<SpokenReplyState>("idle");
+  const [speechMessage, setSpeechMessage] = useState("");
+  const speech = useRef<ReturnType<typeof createSpokenReplyController> | null>(null);
+  const spokenRepliesRef = useRef(false), autoSendRef = useRef(false);
+  const canSpeak = useRef(false);
+  canSpeak.current = open || pathname === "/tableau-de-bord" || pathname === "/tableau-de-bord/coach";
+  function stopSpeech() { speech.current?.stop(); }
+  function readReply(text: string) { speech.current?.speak(text); }
+  function saveVoicePreferences() {
+    if (storageKey) try { localStorage.setItem(`${storageKey}.voice`, JSON.stringify({ spokenReplies: spokenRepliesRef.current, autoSend: autoSendRef.current })); } catch { /* Voice still works for this session. */ }
+  }
+  function setSpokenReplies(value: boolean) { spokenRepliesRef.current = value; updateSpokenReplies(value); if (!value) stopSpeech(); saveVoicePreferences(); }
+  function setAutoSend(value: boolean) { autoSendRef.current = value; updateAutoSend(value); saveVoicePreferences(); }
+  useEffect(() => {
+    let settings: { spokenReplies?: boolean; autoSend?: boolean } = {};
+    if (storageKey) try { settings = JSON.parse(localStorage.getItem(`${storageKey}.voice`) || "{}"); } catch { /* Ignore invalid preferences. */ }
+    spokenRepliesRef.current = settings?.spokenReplies === true; autoSendRef.current = settings?.autoSend === true;
+    updateSpokenReplies(spokenRepliesRef.current); updateAutoSend(autoSendRef.current);
+    const controller = createSpokenReplyController({ engine: window.speechSynthesis, create: text => new SpeechSynthesisUtterance(text), state: (state, message) => { setSpeechState(state); setSpeechMessage(message); } });
+    speech.current = controller;
+    window.speechSynthesis?.getVoices();
+    return () => { controller.dispose(); speech.current = null; };
+  }, [storageKey]);
+  useEffect(() => { if (!open) speech.current?.stop(); }, [open]);
 
   useEffect(() => {
-    idRef.current = null; setMessages([]); setError(""); setProvider("openai"); setMetaAvailable(false);
+    idRef.current = null; setMessages([]); setError(""); setProvider("openai"); setMetaAvailable(false); setVoice(0); setOpen(false); speech.current?.stop();
     if (status !== "authenticated" || !storageKey) return;
     let active = true;
     const params=new URLSearchParams(window.location.search);
@@ -111,6 +138,7 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
   }
   async function reset() {
     if (sending.current) return;
+    stopSpeech();
     sending.current = true; setBusy(true); setError("");
     try { await createConversation(); setMessages([]); setVoice(0); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Nouvelle conversation impossible."); }
@@ -118,6 +146,7 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
   }
   async function send(text: string, choiceId?: string, taskId?: string, action?: CoachActionRequest, referenceId?: string) {
     if (sending.current || !text.trim()) return;
+    stopSpeech();
     sending.current = true; setBusy(true); setError("");
     const owner = user?.id;
     const messageId = crypto.randomUUID();
@@ -131,14 +160,19 @@ export function CoachConversationProvider({ children }: { children: ReactNode })
       if (!response.ok) throw new Error(body.error || "La demande n’a pas pu être terminée.");
       const result = body as CoachReply;
       setMessages(previous => previous.map(message => message.id === messageId ? { ...message, reply: result } : message));
+      if (spokenRepliesRef.current && canSpeak.current) readReply(result.text);
       if (result.changed) { window.dispatchEvent(new Event("crm-updated")); router.refresh(); }
       if (result.navigate) { setOpen(true); router.push(result.navigate); }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Connexion interrompue. Vérifie le CRM avant de répéter l’action."); }
+    } catch (reason) {
+      if (owner !== userRef.current) return;
+      const message = reason instanceof Error ? reason.message : "Connexion interrompue. Vérifie le CRM avant de répéter l’action.";
+      setError(message); if (spokenRepliesRef.current && canSpeak.current) readReply(message);
+    }
     finally { sending.current = false; setBusy(false); }
   }
-  function launch(withVoice = false, clientId?: string) { setLaunchContext(clientId ? { path: pathname, clientId } : null); setOpen(true); if (withVoice) setVoice(current => current + 1); }
+  function launch(withVoice = false, clientId?: string) { stopSpeech(); setLaunchContext(clientId ? { path: pathname, clientId } : null); setOpen(true); if (withVoice) { setSpokenReplies(true); setVoice(current => current + 1); } }
   const isCoachPage = pathname === "/tableau-de-bord" || pathname === "/tableau-de-bord/coach";
-  return <ConversationContext.Provider value={{ provider, metaAvailable, selectProvider, messages, busy, error, send, connectionAction, reset, open, setOpen, voice, consumeVoice: () => setVoice(0), launch }}>
+  return <ConversationContext.Provider value={{ provider, metaAvailable, selectProvider, messages, busy, error, send, connectionAction, reset, open, setOpen, voice, consumeVoice: () => setVoice(0), launch, spokenReplies, setSpokenReplies, autoSend, setAutoSend, speechState, speechMessage, readReply, stopSpeech }}>
     {children}
     {open && !isCoachPage ? <div className="fixed inset-0 z-[80] flex justify-end bg-slate-950/50" onClick={() => setOpen(false)}><section role="dialog" aria-modal="true" aria-label="IACourtier" className="h-[100dvh] w-full max-w-xl bg-white shadow-2xl dark:bg-slate-950" onClick={event => event.stopPropagation()}><CoachConversation panel /></section></div> : null}
   </ConversationContext.Provider>;
@@ -152,12 +186,13 @@ export function CoachLauncher({ floating = false, compact = false, clientId }: {
 }
 
 export function CoachConversation({ panel = false }: { panel?: boolean }) {
-  const { provider, metaAvailable, selectProvider, messages, busy, error, send, reset, setOpen, voice, consumeVoice } = useConversation();
+  const { provider, metaAvailable, selectProvider, messages, busy, error, send, reset, setOpen, voice, consumeVoice, spokenReplies, setSpokenReplies, autoSend, setAutoSend, speechState, speechMessage, readReply, stopSpeech } = useConversation();
   const { user } = useDashboardAuth();
   const [text, setText] = useState("");
   const [availableHeight, setAvailableHeight] = useState<number>();
   const container = useRef<HTMLElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const dictationBase = useRef("");
   const name = typeof user?.user_metadata?.first_name === "string" ? user.user_metadata.first_name : "";
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [messages, busy]);
   useEffect(() => {
@@ -187,7 +222,14 @@ export function CoachConversation({ panel = false }: { panel?: boolean }) {
     <footer className="shrink-0 border-t border-slate-200 bg-white px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 dark:border-slate-800 dark:bg-slate-950">
       {error ? <p role="alert" className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
       <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); void submit(); }}><label className="sr-only" htmlFor={panel ? "coach-panel-text" : "coach-text"}>Ton message</label><textarea id={panel ? "coach-panel-text" : "coach-text"} value={text} onChange={event => setText(event.target.value)} maxLength={12000} rows={2} placeholder="Écrire un message…" disabled={busy} className="min-h-14 min-w-0 flex-1 resize-none rounded-2xl border border-slate-300 bg-transparent p-3 text-base" onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} /><button type="submit" aria-label="Envoyer" disabled={busy || !text.trim()} className="flex min-h-14 min-w-14 items-center justify-center rounded-2xl bg-blue-600 text-white disabled:opacity-40"><Send className="h-5 w-5" /></button></form>
-      <div className="mt-3">{!busy ? <VoiceDictationButton key={`${voice}-${messages.length}`} autoStart={voice > 0} onTranscript={value => { setText(value); consumeVoice(); }} onLiveTranscript={setText} label="Microphone" /> : null}</div>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" aria-pressed={spokenReplies} onClick={() => setSpokenReplies(!spokenReplies)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-3">{spokenReplies ? <Volume2 size={16} /> : <VolumeX size={16} />}Réponses vocales</button>
+        <label className="inline-flex min-h-11 items-center gap-2"><input type="checkbox" checked={autoSend} onChange={event => setAutoSend(event.target.checked)} />Envoyer après une pause</label>
+        {spokenReplies ? <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => readReply([...messages].reverse().find(message => message.reply)?.reply?.text || "Test vocal IACourtier. La voix de ton appareil est prête.")}>{messages.some(message => message.reply) ? "Réécouter" : "Tester la voix"}</button> : null}
+        {speechState === "speaking" ? <button type="button" onClick={stopSpeech} className="min-h-11 rounded-xl border px-3">Arrêter la voix</button> : null}
+      </div>
+      {speechMessage ? <p role="status" className="mt-1 text-xs text-slate-500">{speechMessage}</p> : null}
+      <div className="mt-2">{!busy ? <VoiceDictationButton key={`${voice}-${messages.length}`} autoStart={voice > 0} autoStopAfterPause={autoSend} onStateChange={state => { if (state === "starting") { stopSpeech(); dictationBase.current = text; } }} onTranscript={value => { const combined = [dictationBase.current, value].filter(Boolean).join(" "); consumeVoice(); if (autoSend) void submit(combined); else setText(combined); }} onLiveTranscript={value => setText([dictationBase.current, value].filter(Boolean).join(" "))} label="Microphone" /> : null}</div>
     </footer>
   </section>;
 }

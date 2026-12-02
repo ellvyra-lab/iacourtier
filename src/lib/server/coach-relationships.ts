@@ -3,6 +3,7 @@ import { relationshipTypes, relationshipLabels, type RelationshipType } from "@/
 import { addRelatedParticipant, getClientRelationships, linkClients } from "@/lib/server/client-relationships";
 import { audit, CoachChoice, coachRows, requireCase, type CoachScope } from "@/lib/server/coach-tools";
 import { connectedCoachHandlers } from "@/lib/server/connections/coach-connected";
+import { CoachClarification } from "@/lib/server/coach-pending";
 type Person={id:string;first_name?:unknown;last_name?:unknown;email?:unknown};
 const name=(p:Person)=>`${p.first_name||""} ${p.last_name||""}`.trim();
 function choosePerson(s:CoachScope,kind:string,people:Person[]):Person {
@@ -13,7 +14,7 @@ function choosePerson(s:CoachScope,kind:string,people:Person[]):Person {
 }
 async function findPerson(s:CoachScope,query:unknown,kind:string,fallback?:string|null) {
  const terms=foldCoach(query).split(" ").filter(Boolean);
- const people=await coachRows(s,"clients");
+ const people=!terms.length&&fallback?await coachRows(s,"clients","id",fallback):await coachRows(s,"clients");
  return choosePerson(s,kind,people.filter(p=>terms.length?terms.every(t=>foldCoach(name(p)).split(" ").some(w=>w.startsWith(t))):p.id===fallback));
 }
 function relationType(i:CoachIntent):RelationshipType {const t=i.values?.relationshipType||"spouse";if(!relationshipTypes.includes(t as RelationshipType))throw new Error("Quel type de relation veux-tu utiliser ?");return t as RelationshipType;}
@@ -27,13 +28,20 @@ async function couple(s:CoachScope,i:CoachIntent) {
 function response(s:CoachScope,text:string,people:Person[]=[]):CoachReply{return {text,cards:people.map(p=>({kind:"client",id:p.id,title:name(p),href:coachLink("client",p.id)})),context:s.context};}
 async function link(s:CoachScope,i:CoachIntent) {
  const firstName=i.values?.person1,secondName=i.values?.person2;
- if(typeof firstName!=="string"||typeof secondName!=="string")throw new Error("Indique les deux contacts à relier.");
- // Model-supplied names must be present in the original utterance, not generated IDs.
- for(const value of [firstName,secondName])if(!foldCoach(s.text).includes(foldCoach(value)))throw new Error("Précise les noms des deux contacts à relier.");
- const first=await findPerson(s,firstName,"relationship_first"),second=await findPerson(s,secondName,"relationship_second");
- const type=relationType(i);
+ const current=s.context.current_client_id?(await coachRows(s,"clients","id",s.context.current_client_id))[0]:undefined;
+ const namedFirst=typeof firstName==="string"&&firstName.trim()?firstName:undefined;
+ const matchesCurrent=current&&namedFirst&&foldCoach(namedFirst).split(" ").every(t=>foldCoach(name(current)).split(" ").includes(t));
+ if(namedFirst&&!foldCoach(s.text).includes(foldCoach(namedFirst))&&!matchesCurrent)throw new Error("Quel est le premier contact à relier ?");
+ if(!namedFirst&&!current)throw new Error("Quel est le premier contact à relier ?");
+ const first=current&&(!namedFirst||matchesCurrent)?current:await findPerson(s,namedFirst,"relationship_first",current?.id);
+ s.context={...s.context,current_client_id:first.id,current_client_name:name(first)};
+ i.values={...i.values,person1:name(first)};
+ if(typeof secondName!=="string"||!secondName.trim())throw new CoachClarification("relationship_person",`Quel contact veux-tu relier à ${name(first)} ? Son nom suffit.`);
+ if(!foldCoach(s.text).includes(foldCoach(secondName)))throw new Error(`Quel contact veux-tu relier à ${name(first)} ?`);
+ const second=await findPerson(s,secondName,"relationship_second");
+ const type=i.values?.relationshipType?relationType(i):"other";
  await audit(s,"link_clients","client_relationship",null,null,()=>linkClients(s.db,s.userId,first.id,second.id,type));
- s.context={...emptyCoachContext(),current_client_id:first.id,current_relationship_client_ids:[first.id,second.id]};
+ s.context={...s.context,current_client_id:first.id,current_relationship_client_ids:[first.id,second.id]};
  return {...response(s,`${name(first)} et ${name(second)} : ${relationshipLabels[type]}. Deux fiches distinctes, aucun dossier ajouté automatiquement.`,[first,second]),changed:true};
 }
 async function getRelated(s:CoachScope,i:CoachIntent){const {anchor,related}=await couple(s,i);return response(s,`${relationshipLabels[relationType(i)]} de ${name(anchor)} : ${name(related)}.`,[related]);}

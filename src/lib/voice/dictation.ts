@@ -28,16 +28,21 @@ export function dictationError(code?: string) {
 export function createDictationController(options: {
   create: () => Recognition | null; state: (state: DictationState, message: string) => void;
   live: (text: string) => void; complete: (text: string) => void;
+  silenceMs?: number;
 }) {
   let current: Recognition | null = null;
   let disposed = false;
+  let awaitingEnd = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let silenceTimer: ReturnType<typeof setTimeout> | undefined;
   function detach(recognition: Recognition) {
     recognition.onstart = null; recognition.onresult = null; recognition.onerror = null; recognition.onend = null;
-    clearTimeout(timer); current = null;
+    clearTimeout(timer); clearTimeout(silenceTimer); current = null; awaitingEnd = false;
   }
   function stop() {
-    if (!current || disposed) return;
+    if (!current || disposed || awaitingEnd) return;
+    awaitingEnd = true;
+    clearTimeout(silenceTimer);
     clearTimeout(timer);
     const stopping = current;
     timer = setTimeout(() => {
@@ -63,6 +68,10 @@ export function createDictationController(options: {
       if (current !== recognition || disposed) return;
       transcript = normalizeDictatedAddress(Array.from({ length: event.results.length }, (_, index) => event.results.item(index).item(0).transcript).join(" ").trim());
       options.live(transcript);
+      if (!awaitingEnd && transcript && options.silenceMs && options.silenceMs >= 1500) {
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(stop, options.silenceMs);
+      }
     };
     recognition.onerror = event => {
       if (current !== recognition || disposed) return;

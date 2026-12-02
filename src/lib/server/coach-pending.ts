@@ -3,7 +3,7 @@ import { foldCoach } from "@/lib/coach/conversation";
 import { dateWindow, localDay } from "@/lib/connections/dates";
 
 export class CoachClarification extends Error {
-  constructor(public kind: "time" | "title" | "calendar_connection" | "identity", message: string) { super(message); this.name = "CoachClarification"; }
+  constructor(public kind: "time" | "title" | "calendar_connection" | "identity" | "relationship_person", message: string) { super(message); this.name = "CoachClarification"; }
 }
 export type PendingCoachAction = {
   intent: CoachIntent; text: string; kind: string;
@@ -27,6 +27,11 @@ export function freezeCoachDate(intent: CoachIntent, timeZone = "America/Toronto
 export function resumeCoachPending(pending: PendingCoachAction, text: string): CoachIntent | null {
   const folded = foldCoach(text);
   if (pending.mode !== "clarification") return null;
+  if (pending.kind === "relationship_person") {
+    const value = text.trim();
+    if (!/^[\p{L}][\p{L}\p{M}'’ .-]{0,159}$/u.test(value) || value.split(/\s+/).length > 6 || /^(?:comment|pourquoi|peux|montre|trouve|cherche|annule|ajoute|cree|change|corrige|combien|quelle?)\b/.test(folded)) return null;
+    return { ...pending.intent, values: { ...pending.intent.values, person2: value } };
+  }
   if(pending.kind==="identity") {
     if(/^(moi|mon profil|mon profil professionnel|le courtier|mes coordonnees)$/.test(folded))return {tool:"get_professional_profile",values:pending.intent.values};
     if(/^(le client|ce client|ses coordonnees)$/.test(folded))return {tool:"get_client"};

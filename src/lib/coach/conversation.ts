@@ -34,7 +34,7 @@ export const coachTools = {
   connect_service: "Proposer OAuth officiel. values.provider=google|microsoft, values.service=email|calendar|contacts. query=courriel explicite du compte à reconnecter. Aucun mot de passe dans le chat.",
   disconnect_account: "Préparer une déconnexion/révocation avec confirmation, query=courriel explicite ou compte courant. Jamais déconnecter tous les comptes.",
   get_centris_status: "Vérifier l’état réel de l’intégration Centris; aucune recherche ou transmission sans accès officiel autorisé.",
-  link_clients: "Relier deux contacts existants sans les fusionner. values={person1,person2,relationshipType}. person1 est le parent si type=parent. Noms explicites, aucun ID.",
+  link_clients: "Relier deux contacts existants sans les fusionner. values={person1,person2,relationshipType}. Le client courant peut être person1 implicite; demander seulement le contact manquant. person1 est le parent si type=parent. relationshipType=other si aucun type n'est indiqué; ne jamais inventer une relation conjugale. Noms explicites, aucun ID.",
   get_related_client: "Trouver la conjointe/le conjoint ou autre lien du client query (ou courant), values.relationshipType=spouse par défaut.",
   add_related_to_case: "Ajouter le contact relié au dossier du client query. caseType=buyer|seller si précisé. values.relationshipType=spouse par défaut. Jamais tous les dossiers.",
   get_couple_cases: "Dossiers auxquels les deux personnes participent réellement, pour query ou le couple courant. Ne pas inclure les dossiers individuels.",
