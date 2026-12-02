@@ -3,6 +3,7 @@ export type CoachContext = {
   ai_provider?: "openai" | "meta";
   current_identity_target?: "broker" | "client" | "crm";
   current_client_id: string | null;
+  current_client_name?: string | null;
   current_relationship_client_ids?: string[] | null;
   current_case_id: string | null;
   current_property_id: string | null;

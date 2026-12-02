@@ -10,6 +10,7 @@ import { readProfessionalProfile, clarifyIdentity, normalizeIdentityIntent, expl
 import { professionalContext } from "@/lib/server/coach-professional-context";
 import { generateWithCoachAI } from "@/lib/server/ai-provider";
 import type { createSupabaseServerClient } from "@/lib/supabase/server";
+import { clientNameTerms, refersToCurrentClient } from "@/lib/coach/client-reference";
 
 type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 type Row = Record<string, unknown> & { id: string };
@@ -43,13 +44,18 @@ function choose(s: CoachScope, kind: string, rows: Row[]): Row | null {
 function card(kind: CoachCard["kind"], row: Row, detail?: string): CoachCard { return { kind, id: row.id, title: label(row), detail, href: coachLink(kind, row.id, typeof row.case_id === "string" ? row.case_id : null), ...(kind === "client" && typeof row.phone === "string" && /^[+\d\s().-]+$/.test(row.phone) ? { phone: row.phone } : {}) }; }
 function reply(s: CoachScope, text: string, cards: CoachCard[] = []): CoachReply { return { text, cards, context: s.context }; }
 export async function resolveCoachClient(s: CoachScope, query?: string) {
-  if(!query?.trim() && !s.context.current_client_id)return null;
-  const rows = await coachRows(s, "clients");
-  const terms = foldCoach(query).split(" ").filter(Boolean);
+  const contextual = !query?.trim() || refersToCurrentClient(query);
+  if(contextual && !s.context.current_client_id)return null;
+  const rows = contextual ? await coachRows(s, "clients", "id", s.context.current_client_id!) : await coachRows(s, "clients");
+  const terms = contextual ? [] : clientNameTerms(query);
   const candidates = terms.length ? rows.filter(row => terms.every(term => foldCoach(`${row.first_name} ${row.last_name}`).split(" ").some(word => word.startsWith(term)))) : rows.filter(row => row.id === s.context.current_client_id);
-  if (terms.length && (candidates.length !== 1 || candidates[0].id !== s.context.current_client_id)) s.context = emptyCoachContext();
-  const found = choose(s, "client", candidates);
-  if (found) s.context = {...selectCoachClient(s.context, found.id),current_identity_target:"client"};
+  // Only use the open record if the actual name also matches. Never replace a
+  // different explicit name with the current client merely because it is open.
+  const openClient = s.context.page_path === `/tableau-de-bord/clients/${s.context.current_client_id}`
+    ? candidates.find(row => row.id === s.context.current_client_id) : undefined;
+  const found = openClient && !s.selected && !s.selections?.client ? openClient : choose(s, "client", candidates);
+  if (found) s.context = {...selectCoachClient(s.context, found.id),ai_provider:s.context.ai_provider,page_path:s.context.page_path,current_client_name:label(found),current_identity_target:"client"};
+  else if (terms.length) s.context = { ...emptyCoachContext(), ai_provider:s.context.ai_provider, page_path:s.context.page_path };
   return found;
 }
 async function requireClient(s: CoachScope, i: CoachIntent) {
@@ -200,6 +206,7 @@ export const coachHandlers: Partial<Record<CoachTool, Handler>> = {
     if (!before) throw new Error("Propriété inaccessible.");
     const values = i.values || {};
     if (!Object.keys(values).length || Object.keys(values).some(key => !["address", "city", "postalCode", "propertyType", "lotNumber"].includes(key)) || Object.values(values).some(value => typeof value !== "string" || value.length > 500)) throw new Error("Précise l’information de propriété à modifier.");
+    if (typeof values.address === "string" && /^[\d\s.,-]+$/.test(values.address.trim())) throw new Error("J’ai retrouvé la propriété, mais il me manque la rue pour confirmer cette correction. Son adresse complète n’a pas été remplacée par un numéro seul.");
     const result = await audit(s, i.tool, "property", before.id, before, async () => {
       const response = await patchProperty(new Request("http://coach.internal", { method: "PATCH", body: JSON.stringify({ values }) }), { params: Promise.resolve({ id: before.id }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error || "Modification impossible."); return body;
@@ -230,6 +237,7 @@ export const coachHandlers: Partial<Record<CoachTool, Handler>> = {
   update_client: async (s, i) => {
     const client = await requireClient(s, i); const values = i.values || {};
     if (!Object.keys(values).length || Object.keys(values).some(key => !["phone", "email", "mailingAddress", "city", "notes"].includes(key)) || Object.values(values).some(value => typeof value !== "string" || value.length > 5000)) throw new Error("Précise l’information à modifier.");
+    if (typeof values.mailingAddress === "string" && /^[\d\s.,-]+$/.test(values.mailingAddress.trim())) throw new Error(`J’ai retrouvé ${label(client)}, mais un numéro seul ne suffit pas pour remplacer son adresse. Précise la rue et s’il s’agit de son adresse personnelle ou de sa propriété. Aucune adresse n’a été modifiée.`);
     const result = await audit(s, i.tool, "client", client.id, client, async () => {
       const response = await patchClient(new Request("http://coach.internal", { method: "PATCH", body: JSON.stringify({ action: "profile", values, caseId: s.context.current_case_id }) }), { params: Promise.resolve({ id: client.id }) });
       const body = await response.json(); if (!response.ok) throw new Error(body.error || "Modification impossible."); return body;

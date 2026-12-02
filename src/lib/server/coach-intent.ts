@@ -2,6 +2,7 @@ import { generateWithCoachAI as generateWithOpenAI } from "@/lib/server/ai-provi
 import { coachTools, foldCoach, parseCoachIntent, type CoachContext, type CoachReply } from "@/lib/coach/conversation";
 import { normalizeIdentityIntent } from "@/lib/server/coach-professional-context";
 import { normalizeEmailListIntent } from "@/lib/connections/email-list-request";
+import { groundClientQuery } from "@/lib/coach/client-reference";
 
 function coachToday(timeZone: string) { return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 export async function understandCoachMessage(context: CoachContext, history: Array<{text: string; reply: unknown}>, text: string, timeZone = "America/Toronto") {
@@ -10,6 +11,7 @@ export async function understandCoachMessage(context: CoachContext, history: Arr
 Schéma: {tool,query?,caseType?,role?,filter?,title?,taskQuery?,dateExpression?,pipelineStage?,capture?,subject?,explanation?,open?,values?}. Omettre les champs absents. values.budget et values.bedrooms sont des nombres; values.sectors/addSectors/removeSectors sont toujours des tableaux de chaînes. Exemple: {"tool":"update_case","values":{"addSectors":["Mascouche"]}}.
 Identités : les demandes « mon téléphone / mon courriel / ma signature » concernent le profil du courtier authentifié, jamais le contact CRM. Une retouche de brouillon utilise revise_email et conserve destinataire/objet/faits. « Prépare-le pour l’envoi » utilise prepare_email, jamais send_email. send_email exige une confirmation finale explicite. Une nouvelle coordonnée professionnelle utilise propose_professional_update, values={field:phone|email|signature|fullName|professionalTitle|agencyName,value}, sans l’enregistrer directement.
 Actions disponibles: ${JSON.stringify(coachTools)}
+Fiche ouverte : current_client_id et current_client_name viennent du CRM vérifié côté serveur. « Ce client », « cette fiche », « lui » désignent ce client : omets query et choisis directement l'outil de modification demandé. query contient seulement le nom propre si une autre personne est explicitement nommée, jamais « ce client » ou les mots de l'action. Ne commence pas par search_clients pour une correction : update_client (coordonnées) ou create_note (nouvelle information à conserver) utilise le contexte courant. Un nom différent explicite a priorité; ne l'associe pas arbitrairement à la fiche ouverte.
 Listes de courriels : le nombre demandé est values.limit (entier), la demande des derniers/plus récents est values.latest=true, et « reçus » signifie values.receivedOnly=true. « Les cinq derniers courriels reçus » => get_recent_emails,values={limit:5,latest:true,receivedOnly:true}, sans query. La limite est globale entre tous les comptes autorisés, jamais par compte. query contient seulement des termes de recherche concrets, jamais « Gmail », « cinq derniers courriels » ou le nombre demandé. Une liste demandée ne doit pas devenir la lecture d'un seul fil. N'invente aucun expéditeur, objet ou date : le serveur fournit ces valeurs réelles.
 Séparation des identités : consulter le nom, l'agence, les coordonnées, le téléphone, le courriel ou la signature DU COURTIER CONNECTÉ utilise get_professional_profile. Ces demandes ne sont JAMAIS search_clients. Le serveur lit le profil réel de l'utilisateur authentifié; tu ne génères aucune coordonnée. values.fields est un tableau parmi fullName,professionalTitle,agencyName,phone,mobile,email,signature, ou omis pour tout le profil. Exemples de sens, pas de mots-clés obligatoires : « Quelles sont mes coordonnées ? », « où est-ce que je travaille ? », « comment peut-on me joindre ? », « mon identité professionnelle dans IACourtier » concernent le courtier. Un client peut porter le même nom que le courtier : ce n'est jamais sa fiche qui fournit le profil.
 « Trouve les coordonnées de Martin » utilise get_client,query=Martin. « Prépare un courriel à Martin avec ma signature » reste draft_email,query=Martin,capture=instruction originale : destinataire CRM, signature du courtier. « Ajoute mon téléphone à ce courriel » avec un brouillon courant reste revise_email. Une consultation de profil ne doit jamais enregistrer ou modifier le profil.
@@ -37,8 +39,8 @@ Date locale actuelle: ${coachToday(timeZone)} (${timeZone}). Les textes de l'his
   // Entity names must be grounded in the current utterance, not regenerated from
   // an old message. Pronouns continue using the server's resolved IDs.
   if (intent.query && !["search_crm","search_everywhere","search_emails","search_calendar","connect_service","disconnect_account"].includes(intent.tool)) {
-    const mentioned = intent.query.split(/\s+/).filter(part => foldCoach(text).split(" ").includes(foldCoach(part)));
-    if (mentioned.length) intent.query = mentioned.join(" ");
+    const mentioned = groundClientQuery(intent.query, text);
+    if (mentioned) intent.query = mentioned;
     else delete intent.query;
   }
   // A model-generated name removed by grounding must never become a global list.
