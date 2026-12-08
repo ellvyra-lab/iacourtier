@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { withAuthDeadline } from "@/lib/supabase/auth-deadline";
 
 // Runs on every request. Two jobs:
 //   1. Keep the Supabase session cookie fresh (required for SSR auth).
@@ -33,22 +34,30 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
-
-  const { data, error } = await supabase.auth.getUser();
+  let authActive = true;
+  let data: { user: unknown } = { user: null };
+  let error: { status?: number; name?: string } | null = null;
+  try {
+    const result = await withAuthDeadline(async fetcher => {
+      const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+        global: { fetch: fetcher },
+        cookies: {
+          getAll() { return request.cookies.getAll(); },
+          setAll(cookiesToSet) {
+            if (!authActive) return;
+            cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+            response = NextResponse.next({ request });
+            cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+          },
+        },
+      });
+      return supabase.auth.getUser();
+    });
+    data = result.data; error = result.error;
+  } catch {
+    // Report an unavailable verifier, never interpret a timeout as a logout.
+    error = { name: "AuthVerificationUnavailable", status: 503 };
+  } finally { authActive = false; }
   if (error && !isSignedOutError(error)) {
     // A transient Supabase/network failure is not a logout. Keep the cookies,
     // but fail closed so no account chrome is rendered without verification.
