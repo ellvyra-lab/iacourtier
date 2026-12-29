@@ -10,6 +10,7 @@ import { ensureCentralCase, recordCentralActivity, syncCentralDocument, syncCent
 import { emitCrmEvent, recalculateCaseOperatingState } from "@/lib/server/crm-operating-system";
 import { applyContinuousMerge, loadContinuousMergeContext, MergeValidationError, type LoadedMergeContext } from "@/lib/server/continuous-merge";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
 import {
   AUTOMATIC_INGESTION_PIPELINE,
   automaticReviewItems,
@@ -85,10 +86,10 @@ export async function POST(request: Request) {
       stored.push({ file, path });
     }
 
-    const { data: currentContacts, error: contactsError } = await supabase
+    const { data: currentContacts, error: contactsError } = await readAllCrmPages((from, to) => supabase
       .from("clients")
       .select("id,first_name,last_name,email,phone,mailing_address,city,postal_code,birth_date,language,roles")
-      .eq("user_id", user.id);
+      .eq("user_id", user.id).order("id").range(from, to));
     if (contactsError) throw contactsError;
 
     const contacts = (currentContacts || []) as ContactRow[];
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
     let propertyId: string | null = existingMergeContext?.propertyId || null;
     let reusedProperty = Boolean(propertyId);
     if (analysis.property.address && !propertyId) {
-      const { data: properties, error } = await supabase.from("properties").select("id,address,city").eq("user_id", user.id);
+      const { data: properties, error } = await readAllCrmPages((from, to) => supabase.from("properties").select("id,address,city").eq("user_id", user.id).order("id").range(from, to));
       if (error) throw error;
       const duplicate = (properties || []).find((property) =>
         normalizeUniversalValue(property.address) === normalizeUniversalValue(analysis.property.address)

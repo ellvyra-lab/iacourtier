@@ -14,6 +14,7 @@ import {
 } from "@/lib/client-list-import";
 import { parseClientSpreadsheet } from "@/lib/server/client-spreadsheet";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
     const decisions = parseDecisions(formData.get("decisions"));
     const table = parseClientSpreadsheet(fileBuffer);
 
-    const { data: contactsData, error: contactsError } = await supabase.from("clients").select(CONTACT_COLUMNS).eq("user_id", user.id);
+    const { data: contactsData, error: contactsError } = await readAllCrmPages((from, to) => supabase.from("clients").select(CONTACT_COLUMNS).eq("user_id", user.id).order("id").range(from, to));
     if (contactsError) throw contactsError;
     const plan = buildClientImportPlan(table, (contactsData || []).map((contact) => normalizeExistingClient(contact)));
 

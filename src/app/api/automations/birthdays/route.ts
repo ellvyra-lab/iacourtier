@@ -1,6 +1,8 @@
 import { generateClientCommunication, type CommunicationTone } from "@/lib/client-communication/engine";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
+import { localDay } from "@/lib/connections/dates";
 
 export const runtime = "nodejs";
 
@@ -82,7 +84,7 @@ async function recordHistory(input: {
   testMode: boolean;
 }) {
   const admin = createSupabaseAdminClient();
-  await admin.from("birthday_email_history").insert({
+  const { error } = await admin.from("birthday_email_history").insert({
     user_id: input.contact.user_id,
     contact_id: input.contact.contact_id,
     contact_name: input.contact.contact_name,
@@ -93,17 +95,24 @@ async function recordHistory(input: {
     status: input.status,
     message: input.message,
     error: input.error || null,
-    year: new Date().getFullYear(),
+    year: Number(localDay().slice(0, 4)),
     test_mode: input.testMode,
     destination: input.destination,
   });
+  if (error) throw new Error("Le journal des anniversaires est indisponible.");
 }
 
 async function processContact(contact: BirthdayContact, destination: string, tone: Tone, testMode: boolean) {
   const { subject, message } = birthdayMessage(contact, tone);
   try {
     const delivery = await sendEmail(destination, subject, message);
-    await recordHistory({ contact, destination, subject, message, status: "envoyé", testMode });
+    // A dry-run must never reserve the yearly send or show up as delivered.
+    if (delivery.simulated) return { contactId: contact.contact_id, contactName: contact.contact_name, destination, subject, message, status: "simulé", ...delivery };
+    try {
+      await recordHistory({ contact, destination, subject, message, status: "envoyé", testMode });
+    } catch {
+      return { contactId: contact.contact_id, contactName: contact.contact_name, destination, subject, message, status: "à vérifier", error: "Le fournisseur a accepté l’envoi mais le journal n’a pas été confirmé. Ne relance pas avant vérification.", ...delivery };
+    }
     return { contactId: contact.contact_id, contactName: contact.contact_name, destination, subject, message, status: "envoyé", ...delivery };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Erreur d’envoi inconnue.";
@@ -116,14 +125,15 @@ async function dailyRun() {
   if (!isConfigured()) throw new Error("Supabase n’est pas configuré.");
   const admin = createSupabaseAdminClient();
   const now = new Date();
-  const monthDay = now.toISOString().slice(5, 10);
-  const year = now.getFullYear();
-  const { data, error } = await admin.from("birthday_contacts").select("*");
+  const day = localDay(now);
+  const monthDay = day.slice(5);
+  const year = Number(day.slice(0, 4));
+  const { data, error } = await readAllCrmPages((from, to) => admin.from("birthday_contacts").select("*").order("user_id").order("contact_id").range(from, to));
   if (error) throw error;
 
   const contacts = (data || []) as BirthdayContact[];
   const birthdays = contacts.filter((contact) => contact.birth_date.slice(5, 10) === monthDay);
-  const report = { birthdaysToday: birthdays.length, sent: 0, failed: 0, blocked: 0, missingEmails: 0, missingConsents: 0, results: [] as unknown[] };
+  const report = { birthdaysToday: birthdays.length, sent: 0, simulated: 0, uncertain: 0, failed: 0, blocked: 0, staleContacts: 0, missingEmails: 0, missingConsents: 0, results: [] as unknown[] };
 
   for (const contact of birthdays) {
     if (!contact.email || !EMAIL_PATTERN.test(contact.email)) {
@@ -136,7 +146,21 @@ async function dailyRun() {
       report.blocked += 1;
       continue;
     }
-    const { data: existing } = await admin
+    // The old local list is not the source of truth for live communications.
+    // Re-check the current CRM contact, owner, consent ledger and exclusions.
+    if (process.env.EMAIL_DELIVERY_MODE === "live") {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contact.contact_id)) {
+        report.staleContacts += 1; report.blocked += 1; continue;
+      }
+      const { data: current, error: currentError } = await admin.from("clients")
+        .select("id,email,birth_date,do_not_contact")
+        .eq("user_id", contact.user_id).eq("id", contact.contact_id).maybeSingle();
+      if (currentError) throw currentError;
+      if (!current || current.do_not_contact || current.email?.trim().toLowerCase() !== contact.email.trim().toLowerCase() || current.birth_date !== contact.birth_date) {
+        report.staleContacts += 1; report.blocked += 1; continue;
+      }
+    }
+    const { data: existing, error: historyError } = await admin
       .from("birthday_email_history")
       .select("id")
       .eq("user_id", contact.user_id)
@@ -145,11 +169,14 @@ async function dailyRun() {
       .eq("test_mode", false)
       .eq("status", "envoyé")
       .maybeSingle();
+    if (historyError) throw historyError;
     if (existing) continue;
 
     const result = await processContact(contact, contact.email, "chaleureux", false);
     report.results.push(result);
     if (result.status === "envoyé") report.sent += 1;
+    else if (result.status === "simulé") report.simulated += 1;
+    else if (result.status === "à vérifier") report.uncertain += 1;
     else report.failed += 1;
   }
   return report;
@@ -227,20 +254,22 @@ export async function POST(request: Request) {
       excluded: body.contact.excluded,
     };
     const result = await processContact(contact, allowedEmail, tone, true);
-    return Response.json({ ok: result.status === "envoyé", testMode: true, realContactUpdated: false, result });
+    return Response.json({ ok: result.status === "envoyé" || result.status === "simulé", testMode: true, realContactUpdated: false, result }, { status: result.status === "envoyé" || result.status === "simulé" ? 200 : 502 });
   }
 
   const now = new Date();
-  const todayDate = now.toISOString().slice(0, 10);
-  const today = now.toISOString().slice(5, 10);
-  const year = now.getFullYear();
-  const [{ data: contacts }, { data: history }] = await Promise.all([
-    admin.from("birthday_contacts").select("*").eq("user_id", user.id),
-    admin.from("birthday_email_history").select("*").eq("user_id", user.id).eq("year", year),
+  const todayDate = localDay(now);
+  const today = todayDate.slice(5);
+  const year = Number(todayDate.slice(0, 4));
+  const [contactsResult, historyResult] = await Promise.all([
+    readAllCrmPages((from, to) => admin.from("birthday_contacts").select("*").eq("user_id", user.id).order("contact_id").range(from, to)),
+    readAllCrmPages((from, to) => admin.from("birthday_email_history").select("*").eq("user_id", user.id).eq("year", year).order("sent_at", { ascending: false }).order("id").range(from, to)),
   ]);
+  if (contactsResult.error || historyResult.error) return Response.json({ error: "Impossible de lire le journal des anniversaires. Vérifie la configuration Supabase." }, { status: 503 });
+  const contacts = contactsResult.data, history = historyResult.data;
   const typedContacts = (contacts || []) as BirthdayContact[];
   const todayContacts = typedContacts.filter((contact) => contact.birth_date.slice(5, 10) === today);
-  const sent = (history || []).filter((item) => !item.test_mode && item.status === "envoyé" && String(item.sent_at).slice(0, 10) === todayDate).length;
+  const sent = (history || []).filter((item) => !item.test_mode && item.status === "envoyé" && localDay(new Date(item.sent_at)) === todayDate).length;
   const next = typedContacts
     .map((contact) => ({ ...contact, nextDate: nextBirthday(contact.birth_date) }))
     .sort((a, b) => a.nextDate.localeCompare(b.nextDate))[0];
@@ -256,11 +285,13 @@ export async function POST(request: Request) {
 }
 
 function nextBirthday(birthDate: string) {
-  const now = new Date();
-  const [month, day] = birthDate.slice(5, 10).split("-").map(Number);
-  let candidate = new Date(now.getFullYear(), month - 1, day);
-  if (candidate < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
-    candidate = new Date(now.getFullYear() + 1, month - 1, day);
+  const today = localDay();
+  const monthDay = birthDate.slice(5, 10);
+  const year = Number(today.slice(0, 4));
+  // February 29 is held for a real leap day; no silent shift to another date.
+  for (let candidateYear = year; candidateYear < year + 8; candidateYear++) {
+    const candidate = `${candidateYear}-${monthDay}`;
+    if (candidate >= today && new Date(`${candidate}T12:00:00Z`).toISOString().slice(0, 10) === candidate) return candidate;
   }
-  return candidate.toISOString().slice(0, 10);
+  return "";
 }

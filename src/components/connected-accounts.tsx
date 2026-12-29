@@ -5,12 +5,21 @@ import { useDashboardAuth } from "@/components/auth/DashboardAuthProvider";
 import type { ConnectedAccount, ConnectionService, Provider } from "@/lib/connections/types";
 import { unconfiguredCentris, type CentrisConnection } from "@/lib/centris/provider";
 
+type OperationsConfiguration = {
+  aiConfigured: boolean;
+  birthdayDeliveryConfigured: boolean;
+  birthdayTestConfigured: boolean;
+  scheduledJobsConfigured: boolean;
+  twilioConfigured: boolean;
+};
+
 export function ConnectedAccounts() {
   const { authenticatedFetch } = useDashboardAuth();
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [configured, setConfigured] = useState({ google: false, microsoft: false });
   const [centris, setCentris] = useState<CentrisConnection>(unconfiguredCentris);
   const [busy, setBusy] = useState(true);
+  const [operations, setOperations] = useState<OperationsConfiguration | null>(null);
   const [notice, setNotice] = useState("");
   const [services,setServices] = useState<ConnectionService[]>(["email","calendar"]);
   const labels: Record<ConnectionService,string> = {email:"Courriels",calendar:"Calendar",contacts:"Contacts (lecture seulement)"};
@@ -20,6 +29,7 @@ export function ConnectedAccounts() {
     setAccounts(data.accounts || []);
     setConfigured(data.configured || { google: false, microsoft: false });
     setCentris(data.centris || unconfiguredCentris);
+    setOperations(response.ok ? data.operations || null : null);
     if (!response.ok) throw new Error(data.error || "Connexions indisponibles.");
   }, [authenticatedFetch]);
   useEffect(() => {
@@ -80,6 +90,21 @@ export function ConnectedAccounts() {
         </details>
       </article>
     </div>
+    <article className="space-y-4 rounded-2xl border p-5">
+      <div>
+        <h2 className="text-xl font-semibold">État des fonctions</h2>
+        <p className="mt-1 text-sm text-slate-600">La présence d’une configuration ne confirme pas qu’un appel ou un envoi fonctionne. Aucun message ni appel n’est déclenché par ce contrôle.</p>
+      </div>
+      {operations ? <ul className="divide-y text-sm">
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="font-medium hover:underline" href="/tableau-de-bord/coach">Coach et assistants IA</Link><span>{operations.aiConfigured ? "Clé configurée · à tester" : "Clé IA manquante"}</span></li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="font-medium hover:underline" href="/tableau-de-bord/automatisations">Courriels d’anniversaire</Link><span>{!operations.birthdayDeliveryConfigured ? "Envoi réel non configuré" : "Fournisseur configuré · à vérifier"}</span></li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><span>Adresse autorisée pour les tests</span><span>{operations.birthdayTestConfigured ? "Configurée" : "Non configurée"}</span></li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="font-medium hover:underline" href="/tableau-de-bord/radar-prospection">Tâches planifiées et Radar</Link><span>{operations.scheduledJobsConfigured ? "Secret cron configuré · exécution à vérifier" : "Secret cron manquant"}</span></li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><Link className="font-medium hover:underline" href="/tableau-de-bord/appels">Appels depuis le téléphone</Link><span>Numérotation native · à tester sur mobile</span></li>
+        <li className="flex flex-wrap items-center justify-between gap-2 py-3"><span>Réceptionniste IA et appels automatisés</span><span>{operations.twilioConfigured ? "Clés présentes · intégration non finalisée" : "Intégration non finalisée"}</span></li>
+      </ul> : <p role="status" className="text-sm text-slate-600">{busy ? "Vérification de la configuration…" : "État indisponible. Réessaie sans modifier tes connexions."}</p>}
+      <button type="button" disabled={busy} onClick={() => { setBusy(true); void load().catch(e => setNotice(e instanceof Error ? e.message : "État indisponible.")).finally(() => setBusy(false)); }} className="min-h-11 rounded-xl border px-4 disabled:opacity-40">Actualiser l’état</button>
+    </article>
     <p className="text-sm text-slate-500">Plusieurs comptes indépendants, agenda principal de chaque compte. Les messages et changements de rendez-vous nécessitent une confirmation. Les analyses sont déclenchées à la demande.</p>
     <p className="text-sm text-slate-500">Les autorisations sont enregistrées de façon chiffrée côté serveur. Aucun mot de passe n’est conservé. Tu peux déconnecter tes services à tout moment.</p>
     <p className="text-sm text-slate-500">Utilise le bouton IACourtier de la barre supérieure pour retrouver ta conversation.</p>

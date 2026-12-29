@@ -24,6 +24,7 @@ export default withSentryConfig(nextConfig, {
   org: process.env.SENTRY_ORG,
   project: process.env.SENTRY_PROJECT,
   silent: true,
+  telemetry: false, // No build telemetry; runtime monitoring remains opt-in via DSN.
   widenClientFileUpload: true,
   disableLogger: true,
   automaticVercelMonitors: true,

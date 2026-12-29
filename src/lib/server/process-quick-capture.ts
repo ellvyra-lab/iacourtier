@@ -1,3 +1,4 @@
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
 import { normalizePhone } from "@/lib/crm-phone";
 import type { InboxAnalysis, InboxCaseType, InboxTask } from "@/lib/server/ai-inbox";
 import { ensureCentralCase, recordCentralActivity, type CentralCaseType } from "@/lib/server/central-crm";
@@ -136,7 +137,7 @@ export async function processQuickCapture(supabase: Supabase, userId: string, in
 
 async function ownedClient(supabase: Supabase, userId: string, clientId: string) { const { data } = await supabase.from("clients").select("*").eq("id", clientId).eq("user_id", userId).maybeSingle(); return data; }
 async function findCertainClient(supabase: Supabase, userId: string, analysis: InboxAnalysis) {
-  const { data, error } = await supabase.from("clients").select("*").eq("user_id", userId).limit(5000);
+  const { data, error } = await readAllCrmPages((from, to) => supabase.from("clients").select("*").eq("user_id", userId).order("id").range(from, to));
   if (error) throw error;
   const email = analysis.person.email.toLowerCase(); const phone = normalizePhone(analysis.person.phone);
   const exact = (data || []).filter((item) => (email && String(item.email || "").toLowerCase() === email) || (phone && normalizePhone(item.phone) === phone));

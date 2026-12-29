@@ -9,6 +9,7 @@ import { fileExtension, imageDataUrlForVision } from "@/lib/server/image-analysi
 import { extractPdfContent } from "@/lib/server/pdf-analysis";
 import { loadContinuousMergeContext, publicCaseContext } from "@/lib/server/continuous-merge";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
 import {
   inferDocumentType,
   inferSourceType,
@@ -105,8 +106,8 @@ export async function POST(request: Request) {
 
     const analysis = mergeUniversalAnalyses(analyses);
     const [contactsResult, propertiesResult] = await Promise.all([
-      supabase.from("clients").select("id,first_name,last_name,email,phone,mailing_address,roles").eq("user_id", user.id),
-      supabase.from("properties").select("id,address,city").eq("user_id", user.id),
+      readAllCrmPages((from, to) => supabase.from("clients").select("id,first_name,last_name,email,phone,mailing_address,roles").eq("user_id", user.id).order("id").range(from, to)),
+      readAllCrmPages((from, to) => supabase.from("properties").select("id,address,city").eq("user_id", user.id).order("id").range(from, to)),
     ]);
     if (contactsResult.error) return NextResponse.json({ error: contactsResult.error.message }, { status: 500 });
     if (propertiesResult.error) return NextResponse.json({ error: propertiesResult.error.message }, { status: 500 });

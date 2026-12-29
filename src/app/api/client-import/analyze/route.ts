@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { buildClientImportPlan, normalizeExistingClient, publicImportPreview } from "@/lib/client-list-import";
 import { parseClientSpreadsheet } from "@/lib/server/client-spreadsheet";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { readAllCrmPages } from "@/lib/server/crm-pagination";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
     const table = parseClientSpreadsheet(buffer);
 
     const [contactsResult, historyResult] = await Promise.all([
-      supabase.from("clients").select(CONTACT_COLUMNS).eq("user_id", user.id),
+      readAllCrmPages((from, to) => supabase.from("clients").select(CONTACT_COLUMNS).eq("user_id", user.id).order("id").range(from, to)),
       supabase.from("client_imports").select("id,created_at,summary,status").eq("user_id", user.id).eq("file_hash", fingerprint).order("created_at", { ascending: false }).limit(5),
     ]);
     if (contactsResult.error) throw contactsResult.error;
