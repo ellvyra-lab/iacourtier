@@ -19,6 +19,11 @@ export function ConnectedAccounts() {
   const [configured, setConfigured] = useState({ google: false, microsoft: false });
   const [centris, setCentris] = useState<CentrisConnection>(unconfiguredCentris);
   const [busy, setBusy] = useState(true);
+  const [centrisCity,setCentrisCity]=useState("");
+  const [centrisNumber,setCentrisNumber]=useState("");
+  const [centrisResults,setCentrisResults]=useState<Record<string,unknown>[] | null>(null);
+  const [centrisNotice,setCentrisNotice]=useState("");
+  const [centrisBusy,setCentrisBusy]=useState(false);
   const [operations, setOperations] = useState<OperationsConfiguration | null>(null);
   const [notice, setNotice] = useState("");
   const [services,setServices] = useState<ConnectionService[]>(["email","calendar"]);
@@ -51,6 +56,16 @@ export function ConnectedAccounts() {
       await load().catch(() => {});
       setNotice(message);
     } finally { setBusy(false); }
+  }
+  async function searchCentris() {
+    setCentrisBusy(true);setCentrisNotice("");setCentrisResults(null);
+    try {
+      const response=await authenticatedFetch("/api/connections/centris/listings?"+new URLSearchParams({city:centrisCity,listingId:centrisNumber}).toString(),{cache:"no-store"});
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error || "Recherche indisponible.");
+      setCentrisResults(data.listings || []);
+    }catch(e){setCentrisNotice(e instanceof Error?e.message:"Recherche indisponible.");}
+    finally{setCentrisBusy(false);}
   }
   return <section className="mx-auto max-w-4xl space-y-6 p-4 sm:p-8">
     <Link href="/tableau-de-bord/parametres" className="text-blue-700">← Réglages</Link>
@@ -85,9 +100,19 @@ export function ConnectedAccounts() {
         <p className="text-sm font-medium">{centris.label}</p><p>{centris.message}</p>
         <details className="rounded-xl border p-3"><summary className="cursor-pointer font-medium">Configurer l’intégration officielle</summary>
           <div className="mt-3 space-y-2 text-sm"><p>L’administrateur doit obtenir l’autorisation de Centris pour IACourtier, les services et données permis, ainsi que la méthode d’authentification officielle.</p>
-            <p>Aucun mot de passe Centris n’est demandé. La recherche et la synchronisation seront activées seulement après validation de cet accès.</p>
-            <p>La préparation manuelle des dossiers reste disponible. Le CRM, Gmail, Calendar et IACourtier fonctionnent indépendamment de Centris.</p></div>
+            <p>Aucun mot de passe Centris n’est demandé. L’adaptateur de lecture RESO est prévu si cette méthode et ces champs sont autorisés par Centris. L’accès doit être vérifié avant toute recherche.</p>
+            <p><a href="https://www.centris.ca/fr/contactez-centris" target="_blank" rel="noreferrer" className="font-medium text-blue-700 underline">Demander officiellement l’accès aux données Centris</a></p><p>La préparation manuelle des dossiers reste disponible. Le CRM, Gmail, Calendar et IACourtier fonctionnent indépendamment de Centris.</p></div>
         </details>
+        {centris.status==="officially_connected"?<form className="space-y-3 border-t pt-3" onSubmit={e=>{e.preventDefault();void searchCentris();}}>
+          <h3 className="font-semibold">Rechercher une inscription (lecture seule)</h3>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="text-sm">Ville<input value={centrisCity} onChange={e=>setCentrisCity(e.target.value)} maxLength={120} className="mt-1 min-h-11 w-full rounded border bg-transparent p-2"/></label>
+            <label className="text-sm">Numéro Centris<input value={centrisNumber} onChange={e=>setCentrisNumber(e.target.value)} maxLength={120} className="mt-1 min-h-11 w-full rounded border bg-transparent p-2"/></label>
+          </div>
+          <button disabled={centrisBusy||(!centrisCity.trim()&&!centrisNumber.trim())} className="min-h-11 rounded-lg bg-blue-600 px-4 text-white disabled:opacity-50">{centrisBusy?"Recherche…":"Rechercher"}</button>
+          {centrisNotice?<p role="alert" className="text-sm">{centrisNotice}</p>:null}
+          {centrisResults?<div className="space-y-2"><p>{centrisResults.length} inscription(s) retournée(s) · maximum 25</p>{centrisResults.map((listing,i)=><div key={String(listing.ListingKey||i)} className="break-words rounded-lg border p-3 text-sm"><strong>{String(listing.UnparsedAddress||"Adresse non publiée")}</strong><p>{String(listing.City||"")} · {String(listing.ListingId||"Numéro non publié")} · {String(listing.StandardStatus||"Statut non publié")}</p><p>{typeof listing.ListPrice==="number"?listing.ListPrice.toLocaleString("fr-CA",{style:"currency",currency:"CAD",maximumFractionDigits:0}):"Prix non publié"}</p></div>)}</div>:null}
+        </form>:null}
       </article>
     </div>
     <article className="space-y-4 rounded-2xl border p-5">

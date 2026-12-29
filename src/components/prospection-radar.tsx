@@ -51,6 +51,7 @@ import { coachSalesCall, type CallCoachSuggestion } from "@/lib/sales-intelligen
 import { createSellerProspectFromRadar } from "@/lib/sonia-beta";
 import { cn } from "@/lib/utils";
 import { VoiceDictationButton } from "@/components/voice-dictation-button";
+import { OfficialRoleRadar } from "@/components/official-role-radar";
 
 const priorities: Array<ProspectingPriority | "Toutes"> = ["Toutes", "Élevée", "Moyenne", "Faible"];
 
@@ -429,7 +430,7 @@ export function ProspectionRadar() {
             </div>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Radar de prospection IA</h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
-              Le Radar travaille maintenant à partir d&apos;une base locale synchronisée. Les sources publiques configurées sont analysées automatiquement, dédupliquées, puis transformées en opportunités de prospection.
+              Explore les rôles fonciers officiels en ligne ou travaille avec tes contacts importés. Les chiffres municipaux et les listes de prospection sont distincts.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
@@ -439,6 +440,9 @@ export function ProspectionRadar() {
           </div>
         </div>
       </section>
+
+      <OfficialRoleRadar />
+      {!syncedProspects.length && !csvProspects.length && !roleEvaluationProspects.length ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Les occasions et scores de la liste de prospection ci-dessous sont des exemples de démonstration, pas des données officielles.</p> : null}
 
       <section className="rounded-lg border border-teal-200 bg-teal-50/70 p-5 shadow-sm dark:border-teal-900 dark:bg-teal-950/30">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -494,7 +498,7 @@ export function ProspectionRadar() {
             </p>
             <h2 className="mt-1 text-xl font-semibold tracking-tight">Acquisition automatique des données publiques</h2>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 dark:text-slate-300">
-              Ajoutez les fichiers publics CSV, XML ou API JSON. IACourtier les synchronise dans sa base locale; les recherches Radar ne téléchargent plus les données en temps réel.
+              Sources personnalisées et imports existants. Pour consulter le rôle municipal officiel directement en ligne, utilise la recherche par ville ci-dessus.
             </p>
           </div>
           <button

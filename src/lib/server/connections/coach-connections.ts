@@ -156,6 +156,6 @@ export const coachConnectionHandlers = {
   },
   get_centris_status:async(s:CoachScope):Promise<CoachReply>=>{
     const status=await centrisProvider(s.userId).getConnectionStatus();
-    return {text:`${status.message} Tu peux préparer tes dossiers et documents dans le CRM; aucune recherche ou transmission Centris n’est activée.`,context:s.context,cards:[{kind:"connection",id:"centris",title:"Centris — intégration non disponible",detail:status.message,href:"/tableau-de-bord/dossiers",connection:{provider:"centris",action:"inspect",status:"unavailable",services:[]}}]};
+    return {text:`${status.message} Tu peux préparer tes dossiers et documents dans le CRM. La saisie et la transmission Centris ne sont pas activées.`,context:s.context,cards:[{kind:"connection",id:"centris",title:"Centris — "+status.label,detail:status.message,href:settings,connection:{provider:"centris",action:"inspect",status:status.status==="officially_connected"?"connected":"unavailable",services:[]}}]};
   },
 };

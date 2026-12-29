@@ -210,9 +210,11 @@ function extractRoleEvaluationData(block: string, fallbackCity: string): RoleEva
   const matricule = [readTag(block, "RL0104A"), readTag(block, "RL0104B"), readTag(block, "RL0104C"), readTag(block, "RL0104D")].filter(Boolean).join("-");
   const usageCode = readTag(block, "RL0105A");
   const cadastre = readTag(block, "RL0106A");
-  const acquisitionDate = readTag(block, "RL0201Gx");
+  // RL0201Gx est une date d’inscription au rôle, pas un acte de vente.
+  const acquisitionDate = "";
   const landArea = parseNumber(readTag(block, "RL0302A"));
-  const housingCount = parseNumber(readTag(block, "RL0306A"));
+  const housingCount = parseNumber(readTag(block, "RL0311A"));
+  const storeys = parseNumber(readTag(block, "RL0306A"));
   const yearBuilt = readTag(block, "RL0307A");
   const landValue = parseNumber(readTag(block, "RL0402A"));
   const buildingValue = parseNumber(readTag(block, "RL0403A"));
@@ -220,10 +222,10 @@ function extractRoleEvaluationData(block: string, fallbackCity: string): RoleEva
   const address = buildAddress(civicStart, civicEnd, streetType, streetName);
   const city = fallbackCity || readFirstTag(block, ["RLM01A", "municipalite", "ville"]);
   const propertyType = inferPropertyType(usageCode, housingCount, buildingValue, block);
-  const ownerName = readFirstTag(block, ["RL0201A", "RL0201Bx", "RL0201Cx", "RL0201Dx"]);
-  const hasPool = detectFeature(block, ["piscine", "pool"]);
-  const hasGarage = detectFeature(block, ["garage"]);
-  const ownerYears = calculateOwnerYears(acquisitionDate);
+  const ownerName = ""; // Ne pas déduire une identité de codes du rôle ouvert.
+  const hasPool = null;
+  const hasGarage = null;
+  const ownerYears = null;
   const normalizedPropertyKey = buildNormalizedPropertyKey({ address, city, matricule });
   const leadHash = buildLeadHash({ address, city, matricule, lotNumber, cadastre });
 
@@ -253,6 +255,7 @@ function extractRoleEvaluationData(block: string, fallbackCity: string): RoleEva
       street_type: streetType,
       street_name: streetName,
       usage_code: usageCode,
+      storeys: storeys == null ? "" : String(storeys),
     },
   };
 }
@@ -275,11 +278,11 @@ function scoreRoleEvaluationLead(building: RoleEvaluationBuilding, sectorAverage
   add((building.ownerYears || 0) >= config.longOwnerYears, config.weights.longOwner, `Propriétaire depuis ${building.ownerYears} ans`);
   add((building.totalValue || 0) >= config.highValueThreshold, config.weights.highValue, `Valeur foncière élevée (${formatMoney(building.totalValue || 0)})`);
   add(building.propertyType === "Unifamiliale", config.weights.singleFamily, "Maison unifamiliale");
-  add(building.hasPool !== true, config.weights.noPoolDetected, "Absence de piscine détectée");
-  add(building.hasGarage !== true, config.weights.noGarageDetected, "Absence de garage détectée");
+  add(building.hasPool === false, config.weights.noPoolDetected, "Absence de piscine détectée");
+  add(building.hasGarage === false, config.weights.noGarageDetected, "Absence de garage détectée");
   add((building.landArea || 0) >= config.importantLandAreaThreshold, config.weights.importantLand, `Terrain important (${building.landArea} m²)`);
   add(Number(building.yearBuilt || 0) > 0 && Number(building.yearBuilt) < config.oldConstructionYear, config.weights.oldConstruction, `Construit avant ${config.oldConstructionYear}`);
-  add(!building.acquisitionDate || (building.ownerYears || 0) >= config.recentSaleYears, config.weights.noRecentSaleDetected, "Aucune vente récente détectée");
+  add(Boolean(building.acquisitionDate && building.ownerYears !== null && building.ownerYears >= config.recentSaleYears), config.weights.noRecentSaleDetected, "Date de vente connue hors période récente");
   add(Boolean(sectorAverage && building.totalValue && building.totalValue < sectorAverage), config.weights.belowSectorAverage, "Valeur sous la moyenne du secteur");
   add(Boolean(building.housingCount && building.housingCount >= 2), config.weights.multiUnit, "Plex ou multilogement");
   add([building.address, building.city, building.matricule, building.lotNumber, building.totalValue, building.yearBuilt].filter(Boolean).length >= 5, config.weights.completeData, "Données complètes");
@@ -295,13 +298,14 @@ function priorityFromScore(score: number): ProspectingPriority {
 }
 
 function buildReason(building: RoleEvaluationBuilding, scoreResult: ScoreResult) {
-  return `Score IA basé sur ${scoreResult.reasons.join(", ") || "les données disponibles du rôle"}.`;
+  return `Score de critères immobiliers (pas une intention de vendre), basé sur ${scoreResult.reasons.join(", ") || "les données disponibles du rôle"}.`;
 }
 
 function inferPropertyType(usageCode: string, housingCount: number | null, buildingValue: number | null, block: string) {
   const searchable = `${usageCode} ${block}`.toLowerCase();
   if (housingCount && housingCount >= 2) return "Plex / multilogement";
-  if (housingCount === 1) return "Unifamiliale";
+  if (usageCode === "1000" && housingCount === 1) return "Unifamiliale";
+  if (housingCount === 1) return "1 logement";
   if (searchable.includes("condo") || searchable.includes("copropriete") || searchable.includes("copropriété")) return "Condo";
   if (buildingValue === 0 || searchable.includes("terrain")) return "Terrain";
   if (usageCode.startsWith("5") || searchable.includes("commercial")) return "Commercial";
